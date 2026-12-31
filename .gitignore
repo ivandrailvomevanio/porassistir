@@ -1,0 +1,13 @@
+# Configuração e chaves de quem instala
+.env
+.env.*
+!.env.example
+secrets/*
+!secrets/.gitkeep
+# Gerado por ferramentas
+__pycache__/
+*.pyc
+node_modules/
+/porassistir
+# Capturas do verificador (as da documentação ficam em docs/img/)
+/capturas/

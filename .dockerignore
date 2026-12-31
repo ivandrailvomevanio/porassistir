@@ -1,0 +1,8 @@
+# Lista do que PODE entrar na imagem; o resto fica de fora por padrão.
+# Assim, um arquivo novo com segredo nunca entra por esquecimento.
+*
+!LICENSE
+!go.mod
+!*.go
+*_test.go
+!web/
