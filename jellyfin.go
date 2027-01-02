@@ -29,6 +29,9 @@ type jfItem struct {
 	Providers       map[string]string `json:"ProviderIds"`
 	ImageTags       map[string]string `json:"ImageTags"`
 	SeriesPosterTag string            `json:"SeriesPrimaryImageTag"`
+	AlbumID         string            `json:"AlbumId"`
+	AlbumArtist     string            `json:"AlbumArtist"`
+	Collection      string            `json:"CollectionType"`
 	UserData        struct {
 		Played   bool    `json:"Played"`
 		Percent  float64 `json:"PlayedPercentage"`
@@ -65,12 +68,12 @@ type jfSession struct {
 // Card é o que a tela desenha, igual para todas as origens.
 type Card struct {
 	ID       string     `json:"id,omitempty"` // item no Jellyfin; permite marcar como visto
-	Kind     string     `json:"kind"`         // episode | movie | series
+	Kind     string     `json:"kind"`         // episode | movie | series | album | track
 	Title    string     `json:"title"`
 	Year     int        `json:"year,omitempty"`
 	Season   int        `json:"season"`
 	Episode  int        `json:"episode,omitempty"`
-	Name     string     `json:"name,omitempty"` // nome do episódio
+	Name     string     `json:"name,omitempty"` // nome do episódio ou do artista
 	Poster   string     `json:"poster,omitempty"`
 	Link     string     `json:"link,omitempty"`
 	OpensIn  string     `json:"opensIn,omitempty"`
@@ -86,6 +89,8 @@ type Card struct {
 	TimeLeft string     `json:"timeLeft,omitempty"`
 	Count    int        `json:"count,omitempty"`
 	Released bool       `json:"released,omitempty"`
+	Tracks   int        `json:"tracks,omitempty"` // faixas do disco
+	Have     int        `json:"have,omitempty"`   // faixas com arquivo
 }
 
 type EpRef struct {
@@ -168,6 +173,12 @@ func (a *app) jfCard(it jfItem) Card {
 		c.Poster = jfPoster(it.SeriesID, it.SeriesPosterTag)
 	case "Series":
 		c.Kind, c.Unseen = "series", it.UserData.Unplayed
+		c.Poster = jfPoster(it.ID, it.ImageTags["Primary"])
+	case "MusicAlbum", "Audio":
+		c.Kind, c.Name, c.Progress = "album", it.AlbumArtist, 0
+		if it.Type == "Audio" {
+			c.Kind = "track"
+		}
 		c.Poster = jfPoster(it.ID, it.ImageTags["Primary"])
 	default:
 		c.Kind = "movie"

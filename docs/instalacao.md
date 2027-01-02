@@ -6,7 +6,7 @@ Tempo estimado: 10 minutos. Comandos para Linux; rode um bloco de cada vez, na o
 
 - Um servidor com Docker e o plugin Compose.
 - Um Jellyfin funcionando, com pelo menos uma biblioteca.
-- Opcional: Sonarr e Radarr.
+- Opcional: Sonarr, Radarr e Lidarr.
 
 O painel pode ficar no mesmo servidor do Jellyfin ou em outro que o alcance pela rede.
 
@@ -26,15 +26,15 @@ Deve aparecer `Docker Compose version v2` ou mais novo.
 ## 2. Baixar o painel
 
 ```bash
-git clone https://github.com/ivandrailvomevanio/porassistir.git
-cd porassistir
+git clone https://github.com/ivandrailvomevanio/por-assistir-e-ouvir.git
+cd por-assistir-e-ouvir
 cp .env.example .env
 chmod 600 .env
 ```
 
 O `.env` é o único arquivo que você edita. O `chmod 600` impede que outros usuários do servidor leiam as suas chaves.
 
-Todos os próximos comandos são dentro da pasta `porassistir`.
+Todos os próximos comandos são dentro da pasta `por-assistir-e-ouvir`.
 
 ## 3. Descobrir o endereço do Jellyfin
 
@@ -76,13 +76,13 @@ docker compose ps
 curl -s http://localhost:8097/healthz; echo
 ```
 
-Deve aparecer `(healthy)` na coluna STATUS e, embaixo, `{"status":"ok","version":"0.3.2"}`.
+Deve aparecer `(healthy)` na coluna STATUS e, embaixo, `{"status":"ok","version":"0.4.0"}`.
 
 | Apareceu | O que fazer |
 |---|---|
 | `preencha o JELLYFIN_URL no arquivo .env` | o passo do `sed` não gravou; abra com `nano .env` e preencha |
 | `port is already allocated` | outra aplicação usa a porta 8097; rode `echo "PORASSISTIR_PORT=8098" >> .env` e `docker compose up -d`, e use 8098 daqui em diante |
-| STATUS com `Restarting` | veja o motivo com `docker compose logs --tail 20 porassistir` |
+| STATUS com `Restarting` | veja o motivo com `docker compose logs --tail 20 por-assistir-e-ouvir` |
 
 ## 5. Entrar
 
@@ -129,7 +129,7 @@ Tem só um dos dois? Rode só o bloco dele. Depois aplique:
 
 ```bash
 docker compose up -d
-docker compose logs --tail 5 porassistir
+docker compose logs --tail 5 por-assistir-e-ouvir
 ```
 
 A última linha deve ter `"sonarr":true` e `"radarr":true`. Recarregue a página: aparecem as seções **Séries** e **Filmes**.
@@ -139,7 +139,44 @@ A última linha deve ter `"sonarr":true` e `"radarr":true`. Recarregue a página
 | **Sonarr recusou a chave de API** | a chave foi colada errada; repita o bloco |
 | **Sonarr não respondeu** | endereço errado; teste com `curl -sI http://192.168.1.10:8989` |
 
-O painel só lê o Sonarr e o Radarr. Ver [Segurança](seguranca.md).
+## 7. Mostrar as músicas (opcional)
+
+A seção **Músicas** aparece para quem tem uma biblioteca de músicas no Jellyfin. Ela mostra as últimas adicionadas e o que você ainda não ouviu.
+
+![Seção de músicas](img/musica-pt.png)
+
+Ainda não tem a biblioteca? No Jellyfin, com uma conta de administrador:
+
+1. Se o Jellyfin roda em container, a pasta das músicas precisa estar montada nele, em `volumes`. Exemplo: `- /caminho/das/musicas:/data/music:ro`.
+2. Abra **Painel de Controle > Bibliotecas > Adicionar biblioteca de mídia**.
+3. Em **Tipo de conteúdo**, escolha **Músicas**; em **Pastas**, a pasta das músicas.
+4. Clique em **Ok** e espere a leitura terminar.
+5. Se alguém não vê a seção, confira em **Usuários > (a pessoa) > Acesso** se a biblioteca está liberada.
+
+> **"Por ouvir" conta o que tocou no Jellyfin.** Música tocada em outro programa, como o Navidrome, não deixa marca lá. Para acertar, clique no ✓ do disco.
+
+## 8. Ligar o Lidarr (opcional)
+
+Com ele, a seção **Músicas** mostra também os discos que estão baixando, os próximos lançamentos e os lançados sem arquivo.
+
+A chave fica no mesmo lugar, em **Settings > General > API Key**:
+
+![Chave de API no Lidarr](img/lidarr-chave-api.png)
+
+O primeiro comando cria as linhas do Lidarr, para quem tem um `.env` de antes da 0.4.0:
+
+```bash
+grep -q '^#*LIDARR_URL=' .env || printf '\n#LIDARR_URL=\n#LIDARR_API_KEY=\n#LIDARR_PUBLIC_URL=\n' >> .env
+LIDARR=http://192.168.1.10:8686
+read -rsp "Chave do Lidarr: " K; echo
+sed -i "s|^#*LIDARR_URL=.*|LIDARR_URL=$LIDARR|; s|^#*LIDARR_API_KEY=.*|LIDARR_API_KEY=$K|" .env; unset K
+docker compose up -d
+docker compose logs --tail 5 por-assistir-e-ouvir
+```
+
+A última linha deve ter `"lidarr":true`.
+
+Do Sonarr, do Radarr e do Lidarr o painel só lê. Ver [Segurança](seguranca.md).
 
 ## Próximos passos
 
@@ -151,7 +188,7 @@ O painel só lê o Sonarr e o Radarr. Ver [Segurança](seguranca.md).
 
 ```bash
 docker compose down
-cd .. && rm -rf porassistir
+cd .. && rm -rf por-assistir-e-ouvir
 ```
 
-Isso apaga também o `.env`. O painel não guarda mais nada, e o Jellyfin, o Sonarr e o Radarr não são alterados.
+Isso apaga também o `.env`. O painel não guarda mais nada, e o Jellyfin, o Sonarr, o Radarr e o Lidarr não são alterados.

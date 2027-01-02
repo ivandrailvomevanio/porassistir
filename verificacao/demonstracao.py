@@ -4,7 +4,7 @@
 O que é      Sobe o mesmo laboratório do verificar.py com títulos e pôsteres criados aqui, abre o painel no
              Chrome e grava as imagens usadas em docs/img/.
 Por que      Captura de uma biblioteca de verdade expõe o que a pessoa assiste e usa pôster com direito autoral.
-Usar         python3 demonstracao.py --imagem porassistir:0.3.2 --saida ../docs/img
+Usar         python3 demonstracao.py --imagem por-assistir-e-ouvir:0.4.0 --saida ../docs/img
              Exige o mesmo que `verificar.py lab --tela` (ffmpeg, node, Chrome, playwright-core em PLAYWRIGHT_DIR).
 Como estender  Nova série ou filme = uma linha em ACERVO_S ou ACERVO_F; o desenho do pôster é escolhido pelo nome.
 Depurar      --manter deixa tudo no ar até apertar Enter.
@@ -36,6 +36,17 @@ ACERVO_F = [
 SO_ARR_S = ("Órbita Baixa", "Low Orbit", 2026, "orbita")          # ainda baixando
 SO_ARR_F = ("Carta para o Vulcão", "Letter to the Volcano", 2026, "vulcao")
 FALTA_F = ("O Peso da Chuva", "The Weight of Rain", 2027, "nuvens")
+
+# (português, inglês, artista em português, artista em inglês, ano, desenho, chegou há N dias, faixas)
+ACERVO_M = [
+    ("Marola de Vidro", "Glass Swell", "Os Barqueiros", "The Ferrymen", 2026, "mar", 0, 11),
+    ("Quintal Elétrico", "Electric Backyard", "Trio Calçada", "Sidewalk Trio", 2025, "antenas", 1, 9),
+    ("Noite de Papelão", "Cardboard Night", "Dona Névoa", "Lady Mist", 2024, "torres", 3, 12),
+    ("Quilômetro Zero", "Kilometre Zero", "Os Barqueiros", "The Ferrymen", 2022, "montes", 6, 10),
+]
+SO_ARR_M = ("Relâmpago Manso", "Gentle Lightning", "Dona Névoa", "Lady Mist", 2026, "vulcao")   # baixando
+FUTURO_M = [("Cartas de Feltro", "Felt Letters", "Trio Calçada", "Sidewalk Trio", 2027, "luas", 4), ("Hora do Orvalho", "Dew Hour", "Banda Farolete", "Flashlight Band", 2027, "nuvens", 9)]
+FALTA_M = ("Antes do Apito", "Before the Whistle", "Banda Farolete", "Flashlight Band", 2023, "trem")
 
 
 def cena(tipo, c):
@@ -79,6 +90,10 @@ def posteres(pasta, ig):
         y = 562 - 40 * (len(linhas) - 1)
         txt = "".join(f'<text x="200" y="{y + 40 * i}" font-family="Noto Sans" font-weight="700" font-size="36" fill="#fff" text-anchor="middle">{s}</text>' for i, s in enumerate(linhas))
         (pasta / f"{t}.svg").write_text(f'<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600">{cena(tipo, CORES[n % len(CORES)])}{txt}</svg>')
+    for n, x in enumerate(ACERVO_M + [SO_ARR_M, *FUTURO_M, FALTA_M]):   # capa quadrada: o miolo do mesmo desenho
+        t = x[ig]
+        txt = f'<text x="24" y="452" font-family="Noto Sans" font-weight="700" font-size="34" fill="#fff">{t}</text><text x="24" y="482" font-family="Noto Sans" font-size="22" fill="#fff">{x[2 + ig]}</text>'
+        (pasta / f"{t}.svg").write_text(f'<svg xmlns="http://www.w3.org/2000/svg" width="500" height="500" viewBox="0 100 400 400">{cena(x[5], CORES[(n * 4 + 1) % len(CORES)])}{txt}</svg>')
     subprocess.run(["node", str(AQUI / "capturas.mjs"), "posteres", str(pasta)], check=True)
 
 
@@ -88,7 +103,8 @@ class Demo(L.Lab):
     def __init__(self, pasta, imagem, ig):
         super().__init__(pasta, imagem)
         self.ig = ig
-        L.VOLUME = 0
+        L.VOLUME, L.SOLTAS, L.ABERTURA = 0, [], None
+        L.DISCOS = [(m[ig], "musica", m[ig], m[2 + ig], f"demo-{i}", f"demo-ed-{i}", m[7]) for i, m in enumerate(ACERVO_M)]
         L.SERIES = [(f"{s[ig]} ({s[2]})", "series", s[ig], s[2], 100 + i, [(1, e, e) for e in range(1, s[4] + 1)]) for i, s in enumerate(ACERVO_S)]
         L.FILMES = [(f"{f[ig]} ({f[2]})", "filmes", f[ig], f[2], 200 + i) for i, f in enumerate(ACERVO_F)]
 
@@ -98,12 +114,14 @@ class Demo(L.Lab):
         self.art.mkdir()
         posteres(self.art, self.ig)
         base = self.p / "midia"
-        for x in ("series2", "reservada", "filmesreserv", "volume"):
+        for x in ("series2", "reservada", "filmesreserv", "volume", "musicareserv"):
             (base / x).mkdir(exist_ok=True)
         for nfo in base.rglob("*.nfo"):  # o laboratório escreve "Episodio" sem acento
             nfo.write_text(nfo.read_text().replace("<title>Episodio ", "<title>Episode " if self.ig else "<title>Episódio "))
         for pasta, bib, titulo, *_ in L.SERIES + L.FILMES:
             (base / bib / pasta / "poster.jpg").write_bytes((self.art / f"{titulo}.jpg").read_bytes())
+        for pasta, bib, titulo, *_ in L.DISCOS:   # a capa do disco vem do Jellyfin, não do Lidarr
+            (base / bib / pasta / "folder.jpg").write_bytes((self.art / f"{titulo}.jpg").read_bytes())
 
     def acervo_arr(self):
         agora, i = datetime.now(timezone.utc), self.ig
@@ -150,6 +168,23 @@ class Demo(L.Lab):
         r.fila = [baixa(1, 45.0, "00:22:00", movieId=v["id"])]
         filme(FALTA_F[i], FALTA_F[2], 251, saiu=False)
 
+        lid = self.lidarr
+
+        def disco(m, dia, tem, faixas, grupo):
+            x = {"id": len(lid.discos) + 1, "title": m[i], "foreignAlbumId": L.mbid(grupo), "releaseDate": dia, "monitored": True, "artist": {"artistName": m[2 + i], "monitored": True},
+                 "statistics": {"trackFileCount": tem, "trackCount": faixas}, "releases": [], "images": [{"coverType": "cover"}]}
+            lid.discos.append(x)
+            lid.posteres[x["id"]] = (self.art / f"{m[i]}.jpg").read_bytes()
+            return x
+        for k, m in enumerate(ACERVO_M):
+            x = disco(m, f"{m[4]}-03-01T00:00:00Z", m[7], m[7], f"demo-{k}")
+            lid.hist.append({"id": k + 1, "albumId": x["id"], "eventType": "trackFileImported", "date": ha(m[6])})
+        lid.fila = [baixa(1, 36.0, "00:08:00", album=disco(SO_ARR_M, "2026-12-01T00:00:00Z", 0, 10, "demo-fila"))]
+        lid.discos[-1]["monitored"] = False      # só na fila: não repetir em "sem arquivo"
+        for k, m in enumerate(FUTURO_M):
+            disco(m, (agora + timedelta(days=m[6])).strftime("%Y-%m-%dT00:00:00Z"), 0, 10, f"demo-futuro-{k}")
+        disco(FALTA_M, "2023-05-01T00:00:00Z", 0, 10, "demo-falta")
+
     def assistir(self):
         """Marca no Jellyfin o que a pessoa já viu e o que ficou pela metade."""
         q = f"userId={self.admin_id}"
@@ -159,6 +194,12 @@ class Demo(L.Lab):
                 self.api("POST", f"/UserPlayedItems/{it['Id']}?{q}", token=self.admin)
             elif a[6] and it["IndexNumber"] == a[6][0]:
                 self.api("POST", f"/UserItems/{it['Id']}/UserData?{q}", {"PlaybackPositionTicks": int(it["RunTimeTicks"] * a[6][1] / 100), "Played": False}, self.admin)
+        # Sem isto todos os discos teriam chegado "hoje": o Jellyfin usa a data do arquivo, criado agora.
+        for it in self.api("GET", f"/Items?{q}&recursive=true&includeItemTypes=MusicAlbum", token=self.admin)["Items"]:
+            m = next(x for x in ACERVO_M if x[self.ig] == it["Name"])
+            d = self.api("GET", f"/Items/{it['Id']}?{q}", token=self.admin)
+            d["DateCreated"] = L.iso(datetime.now(timezone.utc) - timedelta(days=m[6], hours=1))
+            self.api("POST", f"/Items/{it['Id']}", d, self.admin)
 
 
 if __name__ == "__main__":

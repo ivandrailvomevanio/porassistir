@@ -16,4 +16,4 @@ O texto da licença da fonte também está em `web/fonts/OFL.txt`.
 
 Só para os testes, fora da imagem: Jellyfin (GPL-2.0), FFmpeg (LGPL/GPL) e Playwright (Apache-2.0), baixados por quem roda o teste.
 
-Jellyfin, Sonarr e Radarr são projetos independentes. Este painel não tem vínculo com eles.
+Jellyfin, Sonarr, Radarr e Lidarr são projetos independentes. Este painel não tem vínculo com eles.

@@ -27,13 +27,14 @@ type statusError struct{ code int }
 
 func (e statusError) Error() string { return fmt.Sprintf("HTTP %d", e.code) }
 
-// As chaves do Sonarr e do Radarr dão acesso total a eles. Por isso o servidor
+// As chaves do Sonarr, do Radarr e do Lidarr dão acesso total a eles. Por isso o servidor
 // só sabe fazer GET, e só destes caminhos: qualquer outro é recusado aqui.
 var (
-	arrAllowed = regexp.MustCompile(`^/api/v3/(series|movie|queue|calendar|wanted/missing|history/since|mediacover/[0-9]{1,9}/poster-(250|500)\.jpg)$`)
-	jfAllowed  = regexp.MustCompile(`^/(Users/Me|Items|UserItems/Resume|Shows/NextUp|Shows/[0-9a-f]{32}/Episodes|Sessions|System/Info/Public|QuickConnect/(Enabled|Connect)|Items/[0-9a-f]{32}/Images/(Primary|Thumb|Backdrop))$`)
-	jfPosts    = regexp.MustCompile(`^/(Users/AuthenticateByName|Users/AuthenticateWithQuickConnect|QuickConnect/Initiate|Sessions/Logout|UserPlayedItems/[0-9a-f]{32}|UserItems/[0-9a-f]{32}/UserData)$`)
-	jfDeletes  = regexp.MustCompile(`^/UserPlayedItems/[0-9a-f]{32}$`)
+	arrAllowed    = regexp.MustCompile(`^/api/v3/(series|movie|queue|calendar|wanted/missing|history/since|mediacover/[0-9]{1,9}/poster-(250|500)\.jpg)$`)
+	lidarrAllowed = regexp.MustCompile(`^/api/v1/(album|queue|calendar|wanted/missing|history/since|mediacover/album/[0-9]{1,9}/cover-500\.jpg)$`)
+	jfAllowed     = regexp.MustCompile(`^/(Users/Me|UserViews|Items|UserItems/Resume|Shows/NextUp|Shows/[0-9a-f]{32}/Episodes|Sessions|System/Info/Public|QuickConnect/(Enabled|Connect)|Items/[0-9a-f]{32}/Images/(Primary|Thumb|Backdrop))$`)
+	jfPosts       = regexp.MustCompile(`^/(Users/AuthenticateByName|Users/AuthenticateWithQuickConnect|QuickConnect/Initiate|Sessions/Logout|UserPlayedItems/[0-9a-f]{32}|UserItems/[0-9a-f]{32}/UserData)$`)
+	jfDeletes     = regexp.MustCompile(`^/UserPlayedItems/[0-9a-f]{32}$`)
 )
 
 type upstream struct {
@@ -50,6 +51,17 @@ func newUpstream(src Source, isArr bool) *upstream {
 	}}
 }
 
+// gets devolve a lista do que se pode ler nesta origem.
+func (u *upstream) gets() *regexp.Regexp {
+	switch {
+	case !u.isArr:
+		return jfAllowed
+	case u.src.Name == "Lidarr":
+		return lidarrAllowed
+	}
+	return arrAllowed
+}
+
 // jfAuth monta o cabeçalho de identificação que o Jellyfin exige.
 func jfAuth(deviceID, token string) string {
 	h := fmt.Sprintf(`MediaBrowser Client="%s", Device="Web", DeviceId="%s", Version="%s"`, appName, deviceID, version)
@@ -60,7 +72,7 @@ func jfAuth(deviceID, token string) string {
 }
 
 func (u *upstream) do(ctx context.Context, method, path string, q url.Values, body any, auth string) (*http.Response, error) {
-	allowed := method == http.MethodGet && ((u.isArr && arrAllowed.MatchString(path)) || (!u.isArr && jfAllowed.MatchString(path)))
+	allowed := method == http.MethodGet && u.gets().MatchString(path)
 	if method == http.MethodPost && !u.isArr && jfPosts.MatchString(path) {
 		allowed = true
 	}

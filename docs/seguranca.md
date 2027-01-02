@@ -4,11 +4,12 @@
 
 | Sistema | Lê | Grava |
 |---|---|---|
-| Jellyfin | bibliotecas, o que você viu, sessões ativas, pôsteres | **sim:** marca como visto e como não visto, só quando você clica em ✓ ou em Desfazer; além do login e do logout |
+| Jellyfin | bibliotecas, o que você viu e ouviu, sessões ativas, pôsteres | **sim:** marca como visto ou ouvido, e desfaz, só quando você clica em ✓ ou em Desfazer; além do login e do logout |
 | Sonarr | séries, fila, calendário, faltantes, histórico, pôsteres | nada |
 | Radarr | filmes, fila, pôsteres | nada |
+| Lidarr | discos, fila, calendário, faltantes, histórico, capas | nada |
 
-As chaves do Sonarr e do Radarr dão acesso total a eles, porque eles não oferecem chave só de leitura. Por isso o painel só tem código para fazer `GET` numa lista fixa de endereços; qualquer outro pedido é recusado antes de sair.
+As chaves do Sonarr, do Radarr e do Lidarr dão acesso total a eles, porque eles não oferecem chave só de leitura. Por isso o painel só tem código para fazer `GET` numa lista fixa de endereços; qualquer outro pedido é recusado antes de sair.
 
 As gravações no Jellyfin usam a sua própria sessão. O Jellyfin confere a permissão, e o painel não consegue marcar nada na conta de outra pessoa.
 
@@ -18,14 +19,14 @@ As gravações no Jellyfin usam a sua própria sessão. O Jellyfin confere a per
 |---|---|---|
 | Senha do Jellyfin | em lugar nenhum; vai direto para o Jellyfin no login | é digitada nele |
 | Sessão | cookie cifrado (AES-256-GCM), inacessível a scripts, só enviado ao próprio painel | sim, cifrada |
-| Chaves do Sonarr e do Radarr | `.env` ou arquivo em `secrets/` | nunca |
+| Chaves do Sonarr, do Radarr e do Lidarr | `.env` ou arquivo em `secrets/` | nunca |
 | Dados da biblioteca | memória, por segundos | só o que a pessoa pode ver |
 
 Não há banco de dados nem telemetria. O painel só fala com os endereços que você configurou, e a página não carrega nada de terceiros.
 
 ## Quem vê o quê
 
-- Cada pessoa vê as próprias bibliotecas e o próprio "visto", conforme o Jellyfin.
+- Cada pessoa vê as próprias bibliotecas e o próprio "visto" e "ouvido", conforme o Jellyfin.
 - A fila, os faltantes e os próximos não existem no Jellyfin, então não passam pelo controle dos pais dele. Por padrão, só administradores os veem.
 - `ARR_ACCESS=all` mostra esses títulos a **todos** os usuários, inclusive contas de criança.
 
@@ -38,7 +39,7 @@ Roda sem root, com sistema de arquivos somente leitura, sem permissões especiai
 - **Não abra a porta 8097 para a internet.** Use um [proxy com HTTPS](proxy-reverso.md) ou uma VPN.
 - Não use `COOKIE_SECURE=false` com acesso por HTTPS.
 - Não publique o `.env` nem a pasta `secrets/`. O `.gitignore` já os exclui.
-- Não exponha o Sonarr e o Radarr só para os links funcionarem fora de casa. Eles podem ficar internos; o painel continua mostrando os dados.
+- Não exponha o Sonarr, o Radarr e o Lidarr só para os links funcionarem fora de casa. Eles podem ficar internos; o painel continua mostrando os dados.
 
 ## Limites conhecidos
 
@@ -47,5 +48,5 @@ Roda sem root, com sistema de arquivos somente leitura, sem permissões especiai
 
 ## Se uma chave vazar
 
-1. Gere outra no Sonarr ou no Radarr: a antiga para de valer na hora.
+1. Gere outra no Sonarr, no Radarr ou no Lidarr: a antiga para de valer na hora.
 2. Grave a nova no painel: [Trocar uma chave de API](operacao.md#trocar-uma-chave-de-api).

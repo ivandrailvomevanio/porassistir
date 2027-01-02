@@ -8,6 +8,6 @@ secrets/*
 __pycache__/
 *.pyc
 node_modules/
-/porassistir
+/por-assistir-e-ouvir
 # Capturas do verificador (as da documentação ficam em docs/img/)
 /capturas/

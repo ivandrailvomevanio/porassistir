@@ -62,10 +62,12 @@ button,input{font:inherit;color:inherit}
 .day.next .poster{opacity:.72}
 .day.next a:hover .poster,.day.next a:focus-visible .poster{opacity:1}
 .mini{display:block;text-align:center}
+.mini .poster.square{margin-top:2.8rem} /* alinha a legenda com a dos pôsteres */
 .mini .cap{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin-top:.4rem;font-size:.84rem;line-height:1.25;overflow-wrap:anywhere}
 .mini .cap+.cap{color:var(--muted);-webkit-line-clamp:1;margin-top:.05rem}
 
 .poster{position:relative;display:block;aspect-ratio:2/3;border-radius:var(--round);overflow:hidden;background:var(--raised)}
+.poster.square{aspect-ratio:1}
 .poster img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .poster .blank{position:absolute;inset:0;display:grid;place-items:center;padding:.5rem;text-align:center;font:500 .95rem/1.2 var(--sans);color:var(--muted);overflow:hidden;overflow-wrap:anywhere}
 .tag{position:absolute;top:.4rem;right:.4rem;background:var(--button);color:#fff;border-radius:1rem;min-width:1.55rem;text-align:center;font-weight:600;font-size:.8rem;line-height:1;padding:.38rem .45rem}
@@ -117,7 +119,6 @@ button,input{font:inherit;color:inherit}
 @keyframes breathe{from{opacity:.4}to{opacity:.9}}
 
 .foot{padding:3.5rem var(--pad) 2rem;color:var(--muted);font-size:.9rem}
-
 .foot a{color:inherit;text-decoration:underline;text-underline-offset:.2em}
 .gate{min-height:100dvh;display:grid;grid-template-rows:auto 1fr auto}
 .gate .foot{padding-top:0}
@@ -142,3 +143,4 @@ button,input{font:inherit;color:inherit}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;scroll-behavior:auto!important}}
 @media(min-width:1700px){.hero{grid-template-columns:auto auto;justify-content:start;gap:1.5rem 8rem}}
+.note{margin-top:.5rem;font-size:.92rem;max-width:70ch}

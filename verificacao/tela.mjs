@@ -7,7 +7,7 @@ const { chromium } = createRequire(process.env.PLAYWRIGHT_DIR ? process.env.PLAY
 const { PAINEL_URL: P, JELLYFIN_URL: J, USUARIO, SENHA, SAIDA } = process.env;
 const diz = (nome, ok, detalhe = '') => console.log(JSON.stringify({ nome, ok: !!ok, detalhe: String(detalhe) }));
 const nav = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true });
-const LISTAS = { series: ['jellyfin', 'series'], movies: ['jellyfin', 'movies'], resume: ['jellyfin', 'resume'], nextup: ['jellyfin', 'nextUp'], 'sonarr-arrived': ['sonarr', 'arrived'], 'radarr-arrived': ['radarr', 'arrived'] };
+const LISTAS = { series: ['jellyfin', 'series'], movies: ['jellyfin', 'movies'], resume: ['jellyfin', 'resume'], nextup: ['jellyfin', 'nextUp'], 'sonarr-arrived': ['sonarr', 'arrived'], 'radarr-arrived': ['radarr', 'arrived'], 'music-added': ['music', 'added'], 'music-unheard': ['music', 'unheard'] };
 
 async function entrar(pg, lingua) {
   await pg.addInitScript(l => localStorage.setItem('lang', l), lingua);
@@ -17,6 +17,8 @@ async function entrar(pg, lingua) {
   await pg.click('button[type=submit]');
   await pg.waitForSelector('#radarr-arrived', { timeout: 20000 });
   await pg.waitForSelector('#sonarr-arrived');
+  await pg.waitForSelector('#music-unheard');
+  await pg.waitForTimeout(300);
 }
 
 async function tamanho(nome, width, height, lingua) {
@@ -27,19 +29,26 @@ async function tamanho(nome, width, height, lingua) {
   await entrar(pg, lingua);
   const r = await pg.evaluate(async listas => {
     const api = {};
-    for (const s of ['jellyfin', 'sonarr', 'radarr']) api[s] = await (await fetch('/api/' + s)).json();
+    for (const s of ['jellyfin', 'music', 'sonarr', 'radarr', 'lidarr']) api[s] = await (await fetch('/api/' + s)).json();
     const cont = [];
     for (const [id, [s, b]] of Object.entries(listas)) {
-      const n = api[s][b].total, el = document.querySelector(`#${id} h3 span`);
+      const n = id === 'music-added' ? api[s][b].items.length : api[s][b].total, el = document.querySelector(`#${id} h3 span`);
       if (n !== +(el?.textContent || 0)) cont.push(`${id}: tela ${el?.textContent}, API ${n}`);
     }
     const cortado = [...document.querySelectorAll('button, h1, h2, h3')].filter(e => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflow !== 'visible').map(e => e.textContent);
     const solto = [...document.querySelector('main').childNodes].filter(x => x.nodeType === 3).map(x => x.textContent);
     return { cont, cortado, solto, lado: document.documentElement.scrollWidth - innerWidth, h1: document.querySelector('h1').textContent, lang: document.documentElement.lang,
-      ve: api.jellyfin.unseenEpisodes, vf: api.jellyfin.unseenMovies };
+      ve: api.jellyfin.unseenEpisodes, vf: api.jellyfin.unseenMovies,
+      nd: api.music.added.items.length, no: api.music.unheardAlbums, nf: api.music.unheardTracks, nome: document.title + '|' + document.querySelector('.brand').textContent, marca: (b => b.scrollWidth - b.clientWidth)(document.querySelector('.brand')), resumo: document.querySelector('.hero p').textContent, faixa: document.querySelectorAll('.strip .day.past .poster.square').length,
+      quadradas: [...document.querySelectorAll('#s-music .poster')].every(e => Math.abs(e.offsetWidth - e.offsetHeight) <= 1), visto: document.querySelectorAll('#music-unheard .seen').length, rotulo: document.querySelector('#music-unheard .seen')?.title, cartoes: document.querySelectorAll('#music-unheard li').length };
   }, LISTAS);
   diz(`${nome}: contagens da tela iguais às da API`, !r.cont.length, r.cont.join('; '));
   diz(`${nome}: título com os totais certos`, r.h1.includes(`${r.ve} `) && r.h1.includes(`${r.vf} `), r.h1);
+  diz(`${nome}: resumo e linha do tempo com os discos`, r.nd > 0 && r.resumo.includes(`(${r.nd} `) && r.faixa === r.nd, `${r.resumo} | ${r.faixa} capas, ${r.nd} discos`);
+  diz(`${nome}: capas de disco quadradas`, r.quadradas);
+  diz(`${nome}: tudo que está por ouvir tem o botão "Já ouvi"`, r.visto > 0 && r.visto === r.cartoes && r.rotulo === (lingua === 'pt' ? 'Já ouvi' : 'Mark as listened'), `${r.visto} botões, ${r.cartoes} cartões, ${r.rotulo}`);
+  diz(`${nome}: título com o que falta ouvir`, r.h1.includes(`${r.no} `) && r.h1.includes(`${r.nf} `) && /ouvir|listen/.test(r.h1), r.h1);
+  diz(`${nome}: nome do painel na aba e no topo, sem corte`, r.nome === 'Por Assistir e Ouvir|Por Assistir e Ouvir' && r.marca <= 0, `${r.nome} ${r.marca}px`);
   diz(`${nome}: sem rolagem lateral`, r.lado <= 0, `${r.lado}px`);
   diz(`${nome}: nenhum texto cortado em botão ou título`, !r.cortado.length, r.cortado.join('; '));
   diz(`${nome}: nenhum texto solto fora das seções`, !r.solto.length, r.solto.join('|'));

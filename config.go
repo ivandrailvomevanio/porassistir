@@ -16,6 +16,7 @@ type Config struct {
 	Jellyfin     Source
 	Sonarr       Source
 	Radarr       Source
+	Lidarr       Source
 	ArrivalDays  int           // janela do que conta como "chegou há pouco"
 	UpcomingDays int           // janela dos próximos a exibir
 	CacheTTL     time.Duration // curto: poupa as APIs sem deixar a tela velha
@@ -120,6 +121,7 @@ func loadConfig() *Config {
 	}
 	c.Sonarr = source("Sonarr", "SONARR", true)
 	c.Radarr = source("Radarr", "RADARR", true)
+	c.Lidarr = source("Lidarr", "LIDARR", true)
 	c.ArrivalDays = number("ARRIVAL_DAYS", 14, 1, 90)
 	c.UpcomingDays = number("UPCOMING_DAYS", 14, 1, 90)
 	c.CacheTTL = time.Duration(number("CACHE_SECONDS", 30, 5, 3600)) * time.Second

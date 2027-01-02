@@ -11,10 +11,10 @@ import (
 	"sync"
 )
 
-// Única escrita do painel: marcar como visto (e desfazer), sempre com o token da
+// Única escrita do painel: marcar como visto ou ouvido (e desfazer), sempre com o token da
 // própria pessoa. O Jellyfin confere as permissões; aqui só passam IDs bem formados.
 
-const seenMax = 1000 // episódios por pedido
+const seenMax = 1000 // episódios ou faixas por pedido
 
 // SeenItem guarda o que o Desfazer precisa: marcar como visto zera o ponto em que
 // a pessoa parou, e só quem tinha a posição pode devolvê-la.
@@ -80,7 +80,7 @@ func (a *app) handleUnseen(w http.ResponseWriter, r *http.Request, s *Session) {
 	})
 }
 
-// unseenOf troca cada série pelos episódios que faltam ver. Marcar a série de uma
+// unseenOf troca cada série pelos episódios e cada disco pelas faixas que faltam. Marcar a série de uma
 // vez seria mais simples, mas o Desfazer apagaria também o que já estava visto.
 // Lê direto, sem cache: decide o que vai ser alterado.
 func (a *app) unseenOf(ctx context.Context, s *Session, ids []string) ([]SeenItem, error) {
@@ -94,20 +94,25 @@ func (a *app) unseenOf(ctx context.Context, s *Session, ids []string) ([]SeenIte
 	}
 	out, seen := []SeenItem{}, map[string]bool{}
 	add := func(it jfItem) {
-		if (it.Type == "Episode" || it.Type == "Movie") && !it.UserData.Played && hexID.MatchString(it.ID) && !seen[it.ID] {
+		if (it.Type == "Episode" || it.Type == "Movie" || it.Type == "Audio") && !it.UserData.Played && hexID.MatchString(it.ID) && !seen[it.ID] {
 			seen[it.ID] = true
 			out = append(out, SeenItem{it.ID, it.UserData.Position})
 		}
 	}
 	for _, it := range l.Items {
-		if it.Type != "Series" {
+		if it.Type != "Series" && it.Type != "MusicAlbum" {
 			add(it)
 			continue
 		}
 		if !hexID.MatchString(it.ID) {
 			continue
 		}
-		eps, err := read("/Shows/"+it.ID+"/Episodes", url.Values{"userId": {s.UserID}, "enableUserData": {"true"}, "enableImages": {"false"}, "isMissing": {"false"}})
+		path, q := "/Shows/"+it.ID+"/Episodes", url.Values{"userId": {s.UserID}, "enableUserData": {"true"}, "enableImages": {"false"}, "isMissing": {"false"}}
+		if it.Type == "MusicAlbum" {
+			path, q = "/Items", url.Values{"userId": {s.UserID}, "albumIds": {it.ID}, "includeItemTypes": {"Audio"}, "recursive": {"true"},
+				"enableUserData": {"true"}, "enableImages": {"false"}}
+		}
+		eps, err := read(path, q)
 		if err != nil {
 			return nil, err
 		}

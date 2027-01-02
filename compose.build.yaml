@@ -5,9 +5,9 @@
 # Precisa  só do Docker; o Go vem dentro da imagem de compilação. Baixa cerca de 100 MB na primeira vez.
 
 services:
-  porassistir:
+  por-assistir-e-ouvir:
     pull_policy: build               # nunca procura esta versão num registry
     build:
       context: .
       args:
-        VERSION: ${PORASSISTIR_VERSION:-0.3.2}   # aparece no rodapé da tela e em /healthz
+        VERSION: ${PORASSISTIR_VERSION:-0.4.0}   # aparece no rodapé da tela e em /healthz

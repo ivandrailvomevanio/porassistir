@@ -2,7 +2,7 @@ import { texts } from './i18n.js';
 
 // A AGPL (seção 13) manda oferecer o código a quem usa pela rede. Quem publicar uma versão
 // modificada tem de apontar este endereço para o código dela.
-const SOURCE = 'https://github.com/ivandrailvomevanio/porassistir';
+const SOURCE = 'https://github.com/ivandrailvomevanio/por-assistir-e-ouvir';
 const root = document.getElementById('app');
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* modo privado */ } } };
 let lang = store.get('lang') || (navigator.language.toLowerCase().startsWith('pt') ? 'pt' : 'en');
@@ -31,10 +31,11 @@ async function api(path, body) {
 }
 
 /* ---------- peças ---------- */
+const isMusic = c => c.kind === 'album' || c.kind === 'track';
 const pct = v => Math.max(0, Math.min(100, Math.round(v || 0)));
 
 function poster(c, tag, who) {
-  const box = h('span', { class: 'poster' }, h('span', { class: 'blank', 'aria-hidden': 'true' }, c.title));
+  const box = h('span', { class: isMusic(c) ? 'poster square' : 'poster' }, h('span', { class: 'blank', 'aria-hidden': 'true' }, c.title));
   if (c.poster) {
     const img = h('img', { src: c.poster, alt: '', loading: 'lazy', decoding: 'async' });
     img.addEventListener('error', () => img.remove());
@@ -61,13 +62,13 @@ function card(c, lines, tag, ids = own(c)) {
 const own = c => c.id ? [c.id] : [];
 function seenButton(c, ids) {
   const what = c.title + (c.kind === 'episode' && ids.length === 1 ? ' ' + epName(c) : '');
-  return h('button', { class: 'seen', type: 'button', title: t.seen, 'aria-label': `${t.seen}: ${what}`, onclick: ev => mark(ev.currentTarget, c, what, ids) }, '\u2713');
+  return h('button', { class: 'seen', type: 'button', title: isMusic(c) ? t.heard : t.seen, 'aria-label': `${isMusic(c) ? t.heard : t.seen}: ${what}`, onclick: ev => mark(ev.currentTarget, c, what, ids) }, '\u2713');
 }
 async function mark(btn, c, what, ids) {
   btn.disabled = true;
   try {
     const r = await api('seen', { ids });
-    toast(t.seenDone(what, r.items.length, c.kind === 'movie') + (r.failed ? ' ' + t.seenPart(r.failed) : ''), r.items.length > 0 && (async () => {
+    toast((isMusic(c) ? t.heardDone(what, r.items.length) : t.seenDone(what, r.items.length, c.kind === 'movie')) + (r.failed ? ' ' + t.seenPart(r.failed) : ''), r.items.length > 0 && (async () => {
       try { const u = await api('unseen', { items: r.items }); toast(u.failed ? t.seenPart(u.failed) : t.undone(what)); }
       catch (e) { if (!lost(e)) toast(t.seenFail); }
       refresh();
@@ -87,7 +88,7 @@ function toast(text, undo) { // fora de #app: a tela é redesenhada, o aviso fic
 
 const row = (c, ...lines) => h('li', null, link(c, 'row', poster(c), h('span', null, h('b', null, c.title), lines.filter(Boolean).map(l => h('span', { class: 'm' }, l)))));
 
-const epName = c => c.kind === 'episode' ? t.ep(c.season, c.episode) : (c.year ? String(c.year) : '');
+const epName = c => c.kind === 'episode' ? t.ep(c.season, c.episode) : isMusic(c) ? c.name || '' : (c.year ? String(c.year) : '');
 
 // "T1 E3–E6, T2 E1": compacta números seguidos.
 function epList(eps, max = 3) {
@@ -107,7 +108,7 @@ function groupBy(items, key) {
   for (const c of items) { const k = key(c); m.has(k) ? m.get(k).push(c) : m.set(k, [c]); }
   return [...m.values()];
 }
-const titleKey = c => `${c.kind}|${c.poster || c.title}|${c.kind === 'movie' ? c.link : ''}`;
+const titleKey = c => isMusic(c) ? c.link : `${c.kind}|${c.poster || c.title}|${c.kind === 'movie' ? c.link : ''}`;
 
 const dayKey = d => { const x = new Date(d); return new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(); };
 function dayName(d) {
@@ -208,17 +209,46 @@ const radarr = () => source('radarr', t.movies, 'Radarr', d => [arrNotes(d),
     block('radarr-missing', t.missingMovies, d.missing, c => row(c, epName(c), c.released ? t.released : t.notReleased), { empty: t.none.missing, rows: true }),
   ]]);
 
+const tracks = c => c.have < c.tracks ? t.tracksOf(c.have, c.tracks) : t.tracks(c.tracks);
+// O disco que está nos dois vem do Jellyfin; do Lidarr entra só o que ainda não chegou lá.
+const recentMusic = () => {
+  const m = S.data.music?.added, l = S.data.lidarr?.arrived;
+  if (!m) return l;
+  const extra = (l?.items || []).filter(c => c.opensIn === 'lidarr');
+  return { total: m.total + extra.length, items: [...m.items, ...extra].sort((a, b) => new Date(b.date) - new Date(a.date)) };
+};
+const hasMusic = () => S.data.music?.library || (S.data.music?.error && store.get('music') === '1');
+const discCard = c => card(c, [c.name, c.have > 0 && tracks(c), c.date && dayName(new Date(c.date)) + ', ' + dayDate(c.date), c.seen === 'absent' && seenLine(c)], '', c.seen === 'no' ? own(c) : []);
+
+// Uma seção para as duas origens: se uma cai, a outra continua.
+function music() {
+  const lib = hasMusic(), arr = S.config.lidarr;
+  if (!lib && !arr) return null;
+  const m = S.data.music, l = S.data.lidarr, ok = l && !l.error, recent = recentMusic(), full = arr && ok && !l.limited;
+  const waiting = (!m && !l) || (lib && !m);
+  return h('section', { class: 'source', id: 's-music' }, h('header', null, h('h2', null, t.music), h('span', null, t.from(lib ? 'Jellyfin' : 'Lidarr') + (lib && arr ? ' ' + t.andFrom('Lidarr') : ''))),
+    waiting ? skeleton() : [
+      m?.error && lib && failure(m, 'Jellyfin'), arr && l?.error && failure(l, 'Lidarr'), !m?.error && ok && l.jellyfinDown && notice(l.arrived ? t.jfDownMusic : t.jfDownLimited, true), ok && l.limited && !lib && h('p', { class: 'empty block' }, t.limited),
+      lanes((recent || !m?.error) && block('music-added', lib && !m?.error ? t.musicAdded : t.albumsArrived, recent, discCard, { empty: t.none.music, count: recent?.items.length }),
+        full && block('music-down', t.downloading, l.downloading, c => card(c, downloadLines(c)), { empty: t.none.downloading })),
+      m?.library && [block('music-unheard', t.unheard, m.unheard, discCard, { empty: t.none.unheard }), h('p', { class: 'empty note' }, t.heardNote)],
+      full && [
+        block('music-next', t.releases, l.upcoming, c => row(c, c.name, `${dayName(new Date(c.date))}, ${dayDate(c.date)}`), { empty: t.none.upcoming, rows: true }),
+        block('music-missing', t.missingAlbums, l.missing, c => row(c, [c.name, c.year].filter(Boolean).join(', '), c.have > 0 && t.tracksOf(c.have, c.tracks)), { empty: t.none.missing, rows: true }),
+      ]]);
+}
+
 /* ---------- resumo e linha do tempo ---------- */
-function sources() { return ['jellyfin', S.config.sonarr && 'sonarr', S.config.radarr && 'radarr'].filter(Boolean); }
+function sources() { return ['jellyfin', 'music', S.config.sonarr && 'sonarr', S.config.radarr && 'radarr', S.config.lidarr && 'lidarr'].filter(Boolean); }
 
 function arrivals() { // null = ainda não dá para saber
-  const arr = sources().slice(1);
-  if (!arr.length) return S.data.jellyfin?.recent?.items ?? null;
-  const got = arr.map(k => S.data[k]?.arrived?.items).filter(Boolean);
+  // Sem Sonarr nem Radarr, filmes e episódios novos vêm do próprio Jellyfin.
+  const video = S.config.sonarr || S.config.radarr;
+  const got = [!video && S.data.jellyfin?.recent?.items, S.data.sonarr?.arrived?.items, S.data.radarr?.arrived?.items, (S.data.music?.library || S.data.lidarr?.arrived) && recentMusic()?.items.filter(isRecent)].filter(Boolean);
   return got.length ? got.flat() : null;
 }
 function downloads() {
-  const got = sources().slice(1).map(k => S.data[k]?.downloading?.items).filter(Boolean);
+  const got = sources().map(k => S.data[k]?.downloading?.items).filter(Boolean);
   return got.length ? got.flat() : null;
 }
 
@@ -234,13 +264,18 @@ function featured(j) {
 function hero() {
   const j = S.data.jellyfin, ok = j && !j.error, e = ok ? j.unseenEpisodes : null, m = ok ? j.unseenMovies : null;
   const parts = [e > 0 && h('a', { href: '#series' }, t.eps(e)), m > 0 && h('a', { href: '#movies' }, t.films(m))].filter(Boolean);
+  const mu = S.data.music, na = mu?.unheardAlbums, nt = mu?.unheardTracks;
+  const hear = [na > 0 && h('a', { href: '#music-unheard' }, t.albums(na)), na > 0 && nt > 0 && t.headline[0], nt > 0 && h('a', { href: '#music-unheard' }, t.tracks(nt))].filter(Boolean);
+  if (parts.length && hear.length) hear.push(t.headline[3]);
+  const done = e === 0 && m === 0 && mu && !mu.error && !hear.length;
   let title;
   if (!j) title = t.loadingTitle;
-  else if (parts.length) title = [parts[0], parts[1] && t.headline[0], parts[1], t.headline[1]].filter(Boolean);
-  else title = e === 0 && m === 0 ? t.allDone : t.unknownTotal;
-  const a = arrivals(), d = downloads();
-  const sub = [a && t.arrivedSub(a.length, S.config.arrivalDays), d && t.downSub(d.length)].filter(Boolean).join(', ');
-  const el = h('div', { class: 'hero' }, h('div', null, h('h1', null, title), e === 0 && m === 0 ? h('p', null, t.allDoneSub) : sub && h('p', null, sub + '.')), ok && featured(j));
+  else if (parts.length) title = [parts[0], parts[1] && t.headline[0], parts[1], t.headline[1], hear.length && [t.headline[2], hear], '.'].flat(9).filter(Boolean);
+  else if (hear.length) title = [hear, t.headline[3], '.'].flat(9);
+  else title = done ? t.allDone : t.unknownTotal;
+  const a = arrivals(), d = downloads(), discs = a?.filter(isMusic).length;
+  const sub = [a && t.arrivedSub(a.length, S.config.arrivalDays) + (discs ? ` (${t.albums(discs)})` : ''), d && t.downSub(d.length)].filter(Boolean).join(', ');
+  const el = h('div', { class: 'hero' }, h('div', null, h('h1', null, title), done && !discs ? h('p', null, t.allDoneSub) : sub && h('p', null, sub + '.')), ok && featured(j));
   const art = ok && (j.resume?.items[0] || j.nextUp?.items[0])?.poster;
   if (art) { el.classList.add('art'); el.style.setProperty('--art', `url("${art.replace(/["\\\n]/g, encodeURIComponent)}")`); }
   return el;
@@ -249,7 +284,7 @@ function hero() {
 const mini = (g, second) => h('li', null, link(g[0], 'mini', poster(g[0], g.length > 1 ? String(g.length) : ''), h('span', { class: 'cap' }, g[0].title), h('span', { class: 'cap' }, second)));
 
 function strip() {
-  const a = arrivals(), d = downloads(), next = S.data.sonarr?.upcoming?.items || [];
+  const a = arrivals(), d = downloads(), next = [...(S.data.sonarr?.upcoming?.items || []), ...(S.data.lidarr?.upcoming?.items || [])];
   if (!a && !d) return null;
   const days = (items, cls, rev) => {
     const g = groupBy(items, c => dayKey(c.date)).sort((x, y) => dayKey(x[0].date) - dayKey(y[0].date));
@@ -258,7 +293,7 @@ function strip() {
   };
   const el = h('div', { class: 'strip', tabindex: '0', role: 'region', 'aria-label': t.timeline },
     days(a || [], 'past'),
-    !(d && !d.length) && sources().length > 1 && !S.data.sonarr?.limited && !S.data.radarr?.limited && h('section', { class: 'day now' }, h('h3', null, t.now, h('small', null, dayDate(Date.now()))),
+    !(d && !d.length) && sources().length > 2 && !sources().some(k => S.data[k]?.limited) && h('section', { class: 'day now' }, h('h3', null, t.now, h('small', null, dayDate(Date.now()))),
       d?.length ? h('ul', null, d.slice(0, 8).map(c => mini([c], c.status === 'downloading' ? pct(c.progress) + '%' : t.status[c.status]))) : h('p', null, t.noDown)),
     days(next, 'next'));
   return el;
@@ -280,7 +315,7 @@ function render() {
   const two = S.config.sonarr && S.config.radarr;
   root.replaceChildren(h('header', null, topbar()), h('main', null,
     hero(), strip(), S.config.problems?.length > 0 && S.me.admin && h('div', { class: 'source' }, notice([t.problems, S.config.problems.join(' · ')], true)),
-    jellyfin(), h('div', { class: 'pair' + (two ? '' : ' one') }, S.config.sonarr && sonarr(), S.config.radarr && radarr())),
+    jellyfin(), h('div', { class: 'pair' + (two ? '' : ' one') }, S.config.sonarr && sonarr(), S.config.radarr && radarr()), music()),
     foot());
   const now = document.querySelector('.strip');
   if (!now) return;
@@ -301,6 +336,7 @@ async function load(k) {
   if (!S.me) return;
   const same = JSON.stringify(d) === JSON.stringify(S.data[k]);
   S.data[k] = d;
+  if (k === 'music' && !d.error) store.set('music', d.library ? '1' : '0');
   if (!same) keepFocus(render);
 }
 function keepFocus(f) {

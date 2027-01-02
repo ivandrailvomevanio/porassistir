@@ -1,18 +1,19 @@
-# Por Assistir: só o painel. Jellyfin, Sonarr e Radarr continuam onde estão.
+# Por Assistir e Ouvir: só o painel. Jellyfin, Sonarr, Radarr e Lidarr continuam onde estão.
 #
 # Usar         cp .env.example .env, preencher o JELLYFIN_URL e: docker compose up -d
 # Configurar   sempre no .env; este arquivo não precisa ser editado e pode ser trocado numa atualização
 # Mesma rede   para falar com o Jellyfin pelo nome do container, ver docs/configuracao.md
 # Compilar     docker compose -f compose.yaml -f compose.build.yaml up -d --build
-# Depurar      docker compose logs porassistir
+# Depurar      docker compose logs por-assistir-e-ouvir
 
-name: porassistir
+# As variáveis começam com PORASSISTIR_, o nome antigo do projeto, para o .env de quem já usava continuar valendo.
+name: por-assistir-e-ouvir
 
 services:
-  porassistir:
+  por-assistir-e-ouvir:
     # Versão fixa: atualizar é decisão sua, e voltar é trocar o número. Por isso nunca "latest".
-    image: ${PORASSISTIR_IMAGE:-ghcr.io/ivandrailvomevanio/porassistir}:${PORASSISTIR_VERSION:-0.3.2}
-    container_name: porassistir
+    image: ${PORASSISTIR_IMAGE:-ghcr.io/ivandrailvomevanio/por-assistir-e-ouvir}:${PORASSISTIR_VERSION:-0.4.0}
+    container_name: por-assistir-e-ouvir
     restart: unless-stopped          # volta sozinho depois de reiniciar o servidor
     ports:
       # 8080 é a porta de dentro. PORASSISTIR_BIND=127.0.0.1 deixa só o proxy da própria máquina entrar.
@@ -29,6 +30,10 @@ services:
       RADARR_PUBLIC_URL: ${RADARR_PUBLIC_URL:-}
       RADARR_API_KEY: ${RADARR_API_KEY:-}
       RADARR_API_KEY_FILE: ${RADARR_API_KEY_FILE:-}
+      LIDARR_URL: ${LIDARR_URL:-}
+      LIDARR_PUBLIC_URL: ${LIDARR_PUBLIC_URL:-}
+      LIDARR_API_KEY: ${LIDARR_API_KEY:-}
+      LIDARR_API_KEY_FILE: ${LIDARR_API_KEY_FILE:-}
       SESSION_SECRET: ${SESSION_SECRET:-}
       SESSION_SECRET_FILE: ${SESSION_SECRET_FILE:-}
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
@@ -49,7 +54,7 @@ services:
     pids_limit: 64
     healthcheck:
       # Repetido aqui porque imagens em formato OCI não carregam o HEALTHCHECK do Dockerfile.
-      test: ["CMD", "/usr/local/bin/porassistir", "healthcheck"]
+      test: ["CMD", "/usr/local/bin/por-assistir-e-ouvir", "healthcheck"]
       interval: 30s
       timeout: 5s
       start_period: 5s

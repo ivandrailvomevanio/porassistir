@@ -2,6 +2,14 @@
 
 Versões publicadas: a partir da 0.3.2. As anteriores foram de uso interno.
 
+## 0.4.0 — 2027-01-02
+- **Nome novo: Por Assistir e Ouvir.** Repositório, imagem e container passam a se chamar `por-assistir-e-ouvir`. Quem vem da 0.3.2 segue [Vindo da 0.3.2](docs/operacao.md#vindo-da-032).
+- **Músicas do Jellyfin:** últimas adicionadas e por ouvir, para cada pessoa. Faixa fora de disco aparece como faixa. Precisa de uma biblioteca de músicas no Jellyfin; sem ela, nada muda.
+- O botão ✓ marca também o disco como ouvido, com **Desfazer**. Desfazer devolve só as faixas que ele marcou.
+- O resumo do topo conta também o que falta ouvir.
+- **Lidarr (opcional):** discos baixando, próximos lançamentos e lançados sem arquivo. O disco que está nos dois aparece uma vez; o cruzamento é pelo ID do MusicBrainz.
+- Variáveis novas: `LIDARR_URL`, `LIDARR_API_KEY`, `LIDARR_API_KEY_FILE` e `LIDARR_PUBLIC_URL`.
+
 ## 0.3.2 — 2026-12-31
 - Primeira versão pública, sob a licença AGPL-3.0.
 - Link para o código-fonte na tela de entrada e no rodapé.

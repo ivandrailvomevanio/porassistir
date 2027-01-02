@@ -2,17 +2,17 @@
 
 Use HTTPS sempre que o painel sair do primeiro teste: a senha do Jellyfin passa por ele.
 
-O painel ocupa um endereço inteiro, como `porassistir.exemplo.com`. Não funciona dentro de uma subpasta, como `exemplo.com/porassistir`.
+O painel ocupa um endereço inteiro, como `por-assistir-e-ouvir.exemplo.com`. Não funciona dentro de uma subpasta, como `exemplo.com/por-assistir-e-ouvir`.
 
 ## Nginx
 
 Este exemplo supõe o Nginx no mesmo servidor do painel, e um certificado já emitido. Troque o nome e os caminhos do certificado nas três primeiras linhas do bloco:
 
 ```bash
-NOME=porassistir.exemplo.com
+NOME=por-assistir-e-ouvir.exemplo.com
 CERT=/etc/letsencrypt/live/$NOME/fullchain.pem
 CHAVE=/etc/letsencrypt/live/$NOME/privkey.pem
-sudo tee /etc/nginx/conf.d/porassistir.conf >/dev/null <<FIM
+sudo tee /etc/nginx/conf.d/por-assistir-e-ouvir.conf >/dev/null <<FIM
 server {
     listen 80;
     server_name $NOME;
@@ -42,7 +42,7 @@ sudo nginx -t && sudo systemctl reload nginx
 
 O `nginx -t` deve terminar em `test is successful`. Se reclamar de `http2`, seu Nginx é anterior ao 1.25.1: apague a linha `http2 on;` e troque `listen 443 ssl;` por `listen 443 ssl http2;`.
 
-Agora avise o painel de que o acesso é por HTTPS e feche a porta direta. Rode na pasta `porassistir`:
+Agora avise o painel de que o acesso é por HTTPS e feche a porta direta. Rode na pasta `por-assistir-e-ouvir`:
 
 ```bash
 sed -i "s|^#*COOKIE_SECURE=.*|COOKIE_SECURE=true|; s|^#*PORASSISTIR_BIND=.*|PORASSISTIR_BIND=127.0.0.1|" .env
@@ -52,7 +52,7 @@ docker compose up -d
 Confira:
 
 ```bash
-NOME=porassistir.exemplo.com
+NOME=por-assistir-e-ouvir.exemplo.com
 curl -s https://$NOME/healthz; echo
 curl -sI http://$NOME/ | grep -i location
 ```

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Confere o "Por assistir" contra o Jellyfin, o Sonarr e o Radarr, item por item. Só biblioteca padrão.
+"""Confere o "Por Assistir e Ouvir" contra o Jellyfin, o Sonarr, o Radarr e o Lidarr, item por item. Só biblioteca padrão.
 
-    python3 verificar.py lab  --imagem porassistir:X.Y.Z     laboratório local, com os casos difíceis
+    python3 verificar.py lab  --imagem por-assistir-e-ouvir:X.Y.Z     laboratório local, com os casos difíceis
     python3 verificar.py real                                instalação de verdade, SOMENTE LEITURA
 
 Termina com APROVADO (código 0) ou REPROVADO (código 1). `--json arquivo` grava o resultado completo.
@@ -10,10 +10,11 @@ Independente de propósito: não importa nada do painel e calcula a verdade por 
 pergunta ao Sonarr "o que falta?"; aqui se leem todos os episódios e se deduz o que falta.
 
 Modo real, por variáveis de ambiente (NOME_FILE lê de arquivo; segredo nunca vai em argumento):
-  PAINEL_URL, JELLYFIN_URL, SONARR_URL, RADARR_URL      endereços alcançáveis daqui
+  PAINEL_URL, JELLYFIN_URL                              endereços alcançáveis daqui
+  SONARR_URL, RADARR_URL, LIDARR_URL                    só os que a instalação usa
   JELLYFIN_USER e JELLYFIN_PASSWORD                     conta a conferir; sem elas usa Quick Connect
                                                         (2 códigos: um para o painel, um para este programa)
-  SONARR_API_KEY, RADARR_API_KEY                        usadas só em GET
+  SONARR_API_KEY, RADARR_API_KEY, LIDARR_API_KEY        usadas só em GET
   ARRIVAL_DAYS, UPCOMING_DAYS                           iguais às do painel (padrão 14 e 14)
 """
 import argparse, collections, http.cookiejar, json, os, re, subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
@@ -124,6 +125,45 @@ class Jellyfin(Cliente):
                     if it.get("LocationType") != "Virtual":
                         a[it["Type"]][it["Id"]] = it
         return a
+
+    def discos(self):
+        """Discos que ESTA pessoa pode ver, biblioteca por biblioteca."""
+        return [it for v in self.get("/UserViews", userId=self.uid)["Items"] if v.get("CollectionType") == "music" for it in self.tudo("MusicAlbum", v["Id"])]
+
+
+def confere_musica(g, jf, d, dias):
+    """Verdade: percorre as bibliotecas de música faixa por faixa e soma por disco (o painel pergunta só pelas já tocadas)."""
+    bibs = [v["Id"] for v in jf.get("/UserViews", userId=jf.uid)["Items"] if v.get("CollectionType") == "music"]
+    anota(g, "a seção existe só para quem tem biblioteca de música", d["library"] == bool(bibs), f"painel {d['library']}, bibliotecas {len(bibs)}")
+    if not bibs:
+        anota(g, "sem biblioteca: nada é dito, nem zero", not any(d.get(x) for x in ("added", "unheard")) and d["unheardAlbums"] is None)
+        return
+    discos = {a["Id"]: a for a in jf.discos()}
+    faixas = [f for b in bibs for f in jf.tudo("Audio", b)]
+    por, soltas = collections.defaultdict(list), {}
+    for f in faixas:
+        if f.get("AlbumId"):
+            por[f["AlbumId"]].append(f["UserData"]["Played"])
+        else:
+            soltas[f["Id"]] = f
+    tudo = {**discos, **soltas}
+    nome = lambda k: f"{tudo[k]['Name']} [{k[:6]}]"
+    ouvir = {k for k in discos if not any(por[k])} | {k for k, f in soltas.items() if not f["UserData"]["Played"]}
+    vis = {id_jf(c): c for c in d["added"]["items"]}
+    anota(g, "nada repetido", len(vis) == len(d["added"]["items"]) and len({id_jf(c) for c in d["unheard"]["items"]}) == len(d["unheard"]["items"]))
+    if len(tudo) <= CORTE:
+        compara(g, "últimas adicionadas: discos e faixas soltas", {k: nome(k) for k in tudo}, {k: rot(c) for k, c in vis.items()})
+        compara(g, "por ouvir", {k: nome(k) for k in ouvir}, {id_jf(c): rot(c) for c in d["unheard"]["items"]})
+    total(g, "últimas adicionadas", d["added"], len(tudo))
+    total(g, "por ouvir", d["unheard"], len(ouvir))
+    n = (sum(k in discos for k in ouvir), sum(k in soltas for k in ouvir))
+    anota(g, "discos e faixas do resumo", (d["unheardAlbums"], d["unheardTracks"]) == n, f"painel {d['unheardAlbums']} e {d['unheardTracks']}, Jellyfin {n}")
+    datas = [quando(c["date"]) for c in d["added"]["items"]]
+    ruim = [rot(c) for k, c in vis.items() if k in tudo and abs((quando(c["date"]) - quando(tudo[k]["DateCreated"])).total_seconds()) > 1]
+    anota(g, "data de cada uma, da mais nova para a mais antiga", not ruim and datas == sorted(datas, reverse=True), f"ex.: {ruim[:3]}")
+    ruim = [rot(c) for k, c in vis.items() if k in tudo and (c.get("name", "") != (tudo[k].get("AlbumArtist") or "") or c["title"] != tudo[k]["Name"] or (c["kind"] == "album") != (k in discos)
+            or bool(c.get("poster")) != bool((tudo[k].get("ImageTags") or {}).get("Primary")) or (c.get("seen") == "no") != (k in ouvir))]
+    anota(g, "nome, artista, capa e situação de cada uma", not ruim, f"ex.: {ruim[:3]}")
 
 
 def rotulo(it):
@@ -374,6 +414,63 @@ def confere_radarr(g, rad, acervo, d, dias):
     anota(g, "monitorados: já disponível?", not ruim, f"ex.: {ruim[:3]}")
 
 
+def confere_lidarr(g, lid, jf, d, dias, prox):
+    """Verdade: a coleção inteira, os arquivos de cada disco e o histórico completo (o painel usa rotas já filtradas)."""
+    agora = datetime.now(UTC)
+    discos = {x["id"]: x for x in lid.get("/api/v1/album")}
+    nome = lambda x: f"{x['artist']['artistName']} - {x['title']} [{x['id']}]"
+    prim = {}
+    for h in paginas(lid, "/api/v1/history", sortKey="date", sortDirection="descending"):
+        if h["eventType"] == "trackFileImported" and h["albumId"] in discos:
+            t = quando(h["date"])
+            if t >= agora - timedelta(days=dias + 1):
+                prim[h["albumId"]] = min(t, prim.get(h["albumId"], t))
+    arquivos = {i: len(lid.get("/api/v1/trackfile", albumId=i)) for i in prim}
+    por_id = collections.defaultdict(list)
+    for a in jf.discos():
+        p = {k.lower(): str(v).lower() for k, v in (a.get("ProviderIds") or {}).items() if v}
+        if p.get("musicbrainzreleasegroup"):
+            por_id["g", p["musicbrainzreleasegroup"]].append(a["Id"])
+        elif p.get("musicbrainzalbum"):
+            por_id["e", p["musicbrainzalbum"]].append(a["Id"])
+    casa = lambda x: por_id.get(("g", x["foreignAlbumId"].lower())) or [y for e in x["releases"] for y in por_id.get(("e", e["foreignReleaseId"].lower()), [])]
+    chegou = {i: t for i, t in prim.items() if arquivos[i]}
+    borda = agora - timedelta(days=dias)
+    deve = {i: nome(discos[i]) for i, t in chegou.items() if t >= borda and (casa(discos[i]) or not d["limited"])}
+    # Disco sem capa não traz número no endereço da imagem: acha pelo link.
+    grupo = {x["foreignAlbumId"]: i for i, x in discos.items()}
+    por_jf = {y: i for i, x in discos.items() for y in casa(x)}
+    k_c = lambda c: num_arr(c, "lidarr") if c.get("poster") else por_jf.get(id_jf(c)) or grupo.get(c["link"].rsplit("/", 1)[-1])
+    vis = {k_c(c): c for c in d["arrived"]["items"]}
+    anota(g, "chegaram: sem repetição", len(vis) == len(d["arrived"]["items"]))
+    compara(g, "discos que chegaram", deve, {k: rot(c) for k, c in vis.items()}, {i for i, t in chegou.items() if t < borda})
+    total(g, "discos que chegaram", d["arrived"], len(vis))
+    ruim = [rot(c) for k, c in vis.items() if k in discos and (c["name"], c.get("have", 0), c["tracks"]) != (discos[k]["artist"]["artistName"], arquivos.get(k), discos[k]["statistics"]["trackCount"])]
+    anota(g, "chegaram: artista e faixas certos", not ruim, f"ex.: {ruim[:3]}")
+    ruim = [rot(c) for k, c in vis.items() if k in chegou and abs((quando(c["date"]) - chegou[k]).total_seconds()) > 1]
+    anota(g, "chegaram: data da primeira faixa", not ruim, f"ex.: {ruim[:3]}")
+    ruim = [rot(c) for k, c in vis.items() if k in discos and ((id_jf(c) not in casa(discos[k])) if casa(discos[k]) else (c.get("seen") != "absent" or not c["link"].endswith("/album/" + discos[k]["foreignAlbumId"])))]
+    anota(g, "chegaram: o clique abre o disco certo, no Jellyfin ou no Lidarr", not ruim, f"ex.: {ruim[:3]}")
+    if d["limited"]:
+        anota(g, "usuário comum não recebe fila, faltantes nem lançamentos", not any(d.get(x) for x in ("downloading", "missing", "upcoming")))
+        return
+    mon = {i: x for i, x in discos.items() if x["monitored"] and x["artist"]["monitored"] and x.get("releaseDate")}
+    falta = {i: nome(x) for i, x in mon.items() if quando(x["releaseDate"]) <= agora and x["statistics"]["trackFileCount"] < x["statistics"]["trackCount"]}
+    vis = {k_c(c): rot(c) for c in d["missing"]["items"]}
+    if len(falta) > CORTE:
+        anota(g, f"lançados sem arquivo: cortados em {CORTE}, todos legítimos", len(vis) == CORTE and set(vis) <= set(falta), "")
+    else:
+        compara(g, "lançados, sem arquivo", falta, vis)
+    total(g, "lançados, sem arquivo", d["missing"], len(falta))
+    fut = {i: nome(x) for i, x in mon.items() if agora < quando(x["releaseDate"]) <= agora + timedelta(days=prox) and not x["statistics"]["trackFileCount"]}
+    compara(g, "próximos lançamentos", fut, {k_c(c): rot(c) for c in d["upcoming"]["items"]})
+    ruim = [rot(c) for c in d["upcoming"]["items"] + d["missing"]["items"] if c.get("date") and c["date"][:10] != discos[k_c(c)]["releaseDate"][:10]]
+    anota(g, "dia do lançamento certo", not ruim, f"ex.: {ruim[:3]}")
+    fila = {q["albumId"] for q in paginas(lid, "/api/v1/queue", includeAlbum="true", includeUnknownArtistItems="false") if q.get("albumId") in discos}
+    compara(g, "baixando", {i: nome(discos[i]) for i in fila}, {k_c(c): rot(c) for c in d["downloading"]["items"]})
+    total(g, "baixando", d["downloading"], len(fila))
+
+
 def painel_entra(url, usuario, senha):
     p = Cliente(url)
     c, r = p.pede("POST", "/api/login", {"username": usuario, "password": senha})
@@ -382,16 +479,19 @@ def painel_entra(url, usuario, senha):
     return p
 
 
-def confere_conta(g, painel, jf, son, rad, dias, prox):
+def confere_conta(g, painel, jf, son, rad, lid, dias, prox):
     """Tudo de uma conta. Lista que muda durante a leitura é conferida de novo antes de reprovar."""
     for vez in (1, 2):
         conta_atual.lista = lista = []
         dj = painel.get("/api/jellyfin")
         ac = confere_jellyfin(f"{g}/Jellyfin", jf, dj, dias)
+        confere_musica(f"{g}/Música", jf, painel.get("/api/music"), dias)
         if son:
             confere_sonarr(f"{g}/Sonarr", son, ac, painel.get("/api/sonarr"), dias, prox)
         if rad:
             confere_radarr(f"{g}/Radarr", rad, ac, painel.get("/api/radarr"), dias)
+        if lid:
+            confere_lidarr(f"{g}/Lidarr", lid, jf, painel.get("/api/lidarr"), dias, prox)
         del conta_atual.lista
         if vez == 2 or all(r["ok"] is not False for r in lista):
             return lista
@@ -423,7 +523,7 @@ def confere_porta(url, painel, segredos):
     """Segurança que vale em qualquer instalação e não altera nada."""
     g = "Segurança"
     anon = Cliente(url)
-    for r in ("/api/me", "/api/jellyfin", "/api/sonarr", "/api/radarr", "/img/sonarr/1", "/img/radarr/1", "/img/jellyfin/" + "0" * 32):
+    for r in ("/api/me", "/api/jellyfin", "/api/music", "/api/sonarr", "/api/radarr", "/api/lidarr", "/img/sonarr/1", "/img/radarr/1", "/img/lidarr/1", "/img/jellyfin/" + "0" * 32):
         c, _ = anon.pede("GET", r)
         anota(g, f"sem login, {r[:16]} é recusado", c == 401, f"HTTP {c}")
     falso = Cliente(url)
@@ -442,6 +542,28 @@ def confere_porta(url, painel, segredos):
     anota(g, "cookie de sessão inacessível a scripts", bool(ck) and ck[0].has_nonstandard_attr("HttpOnly"))
 
 
+def prova_ouvi(jf, p, espera, g):
+    """O botão "Já ouvi" e o Desfazer, conferidos no Jellyfin faixa por faixa."""
+    disco = next(a for a in jf.discos() if a["Name"] == "So No Jellyfin")
+    solta = next(c for c in p.get("/api/music")["unheard"]["items"] if c["kind"] == "track")
+    faixas = lambda: {f["Id"]: (f["UserData"]["Played"], f["UserData"].get("PlayCount", 0) > 0) for f in jf.get("/Items", userId=jf.uid, albumIds=disco["Id"], includeItemTypes="Audio", recursive="true")["Items"]}
+    fila = lambda: {id_jf(c) for c in p.get("/api/music")["unheard"]["items"]}
+    antes, n = faixas(), p.get("/api/music")["unheardAlbums"]
+    c, r = p.pede("POST", "/api/seen", {"ids": [disco["Id"], solta["id"]]})
+    anota(g, "marca todas as faixas do disco e a faixa solta", c == 200 and len(r["items"]) == len(antes) + 1 and not r["failed"] and all(x[0] for x in faixas().values()), f"HTTP {c} {str(r)[:150]}")
+    anota(g, "saem da lista na hora e o número do resumo desce", not fila() & {disco["Id"], solta["id"]} and p.get("/api/music")["unheardAlbums"] == n - 1)
+    anota(g, "continuam em 'últimas adicionadas', sem o botão", {id_jf(x): x.get("seen") for x in p.get("/api/music")["added"]["items"]}.get(disco["Id"], "sumiu") is None)
+    c, u = p.pede("POST", "/api/unseen", {"items": r["items"]})
+    anota(g, "Desfazer devolve cada faixa ao estado de antes", c == 200 and not u["failed"] and faixas() == antes and {disco["Id"], solta["id"]} <= fila(), f"HTTP {c} {faixas()} {antes}")
+    uma = next(iter(antes))
+    jf.pede("POST", f"/UserPlayedItems/{uma}?userId={jf.uid}")
+    anota(g, "ouvir uma faixa já tira o disco de 'por ouvir'", espera(lambda: disco["Id"] not in fila(), 15) is not None)
+    c, r = p.pede("POST", "/api/seen", {"ids": [disco["Id"]]})
+    p.pede("POST", "/api/unseen", {"items": r["items"]})
+    anota(g, "Desfazer não apaga o que já estava ouvido", c == 200 and len(r["items"]) == len(antes) - 1 and faixas()[uma][0] and sum(x[0] for x in faixas().values()) == 1)
+    jf.pede("DELETE", f"/UserPlayedItems/{uma}?userId={jf.uid}")
+
+
 def espera(f, seg, passo=0.5):
     ini = time.time()
     while time.time() - ini < seg:
@@ -449,6 +571,31 @@ def espera(f, seg, passo=0.5):
             return time.time() - ini
         time.sleep(passo)
     return None
+
+
+def sem_empate(d):
+    """Itens com a mesma data não têm ordem definida (a versão anterior já varia entre duas leituras):
+    compara o conteúdo inteiro e a sequência de datas, não a posição dentro do empate."""
+    return {k: (sorted(json.dumps(i, sort_keys=True) for i in v["items"]), [i.get("date") for i in v["items"]], v["total"]) if isinstance(v, dict) else v for k, v in d.items()}
+
+
+def confere_sem_lidarr(lab, antes, contas):
+    """Quem não usa o Lidarr não pode perceber diferença, nem em relação à versão anterior (--comparar IMAGEM)."""
+    import laboratorio as L
+    g, sem = "Sem Lidarr", lab.subir_painel(nome="-sem", musica=False)
+    p = painel_entra(sem, "chefe", L.SENHA)
+    c, d = p.pede("GET", "/api/lidarr")
+    anota(g, "a seção não existe", c == 404 and d == {"error": "disabled"} and p.get("/api/config")["lidarr"] is False and not p.get("/api/config")["problems"], f"HTTP {c} {d}")
+    m, a = p.get("/api/music"), contas["chefe"][0].get("/api/music")
+    anota(g, "a música do Jellyfin aparece igual, sem o Lidarr", m == a and m["added"]["total"] == len(L.DISCOS) + len(L.SOLTAS), str(m)[:200])
+    if not antes:
+        return
+    velho = lab.subir_painel(antes, "-antes", False)
+    for n in contas:
+        a, b = painel_entra(velho, n, L.SENHA), painel_entra(sem, n, L.SENHA)
+        for r in ("jellyfin", "sonarr", "radarr"):
+            x, y = a.get("/api/" + r), b.get("/api/" + r)
+            anota(g, f"{n}: /api/{r} igual ao de {antes.rsplit(':')[-1]}", sem_empate(x) == sem_empate(y), "respostas diferentes")
 
 
 def modo_lab(op):
@@ -460,7 +607,7 @@ def modo_lab(op):
     try:
         lab.subir()
         print(f"No ar: Jellyfin {lab.jf}, painel {lab.painel} (usuários chefe, comum, outro, volume; senha {L.SENHA})", flush=True)
-        son, rad = (Cliente(x.url, {"X-Api-Key": x.chave}) for x in (lab.sonarr, lab.radarr))
+        son, rad, lid = (Cliente(x.url, {"X-Api-Key": x.chave}) for x in (lab.sonarr, lab.radarr, lab.lidarr))
         contas = {n: (painel_entra(lab.painel, n, L.SENHA), Jellyfin(lab.jf, "v-" + n).entra(n, L.SENHA)) for n in ("chefe", "comum", "outro", "volume")}
         pc, jc = contas["comum"]
         ac = jc.acervo()
@@ -476,7 +623,7 @@ def modo_lab(op):
         time.sleep(6)
         with ThreadPoolExecutor(5) as ex:   # só leitura: as quatro contas e a tela ao mesmo tempo
             tela = ex.submit(confere_tela, lab.painel, lab.jf, "comum", L.SENHA, op.tela) if op.tela else None
-            junta(ex.map(lambda x: confere_conta(x[0], *x[1], son, rad, 14, 14), contas.items()))
+            junta(ex.map(lambda x: confere_conta(x[0], *x[1], son, rad, lid, 14, 14), contas.items()))
             junta([tela.result()] if tela else [])
 
         print("O que muda, muda na tela", flush=True)
@@ -498,11 +645,19 @@ def modo_lab(op):
         jc.pede("POST", "/Sessions/Playing/Stopped", toca)
         anota(g, "parar no meio aparece em 'continuar assistindo'", espera(lambda: alvo["Id"] in ids("/api/jellyfin", "resume"), 15) is not None)
 
-        confere_porta(lab.painel, contas["chefe"][0], [L.CHAVE_SONARR, L.CHAVE_RADARR, L.SENHA, lab.admin])
+        prova_ouvi(jc, pc, espera, "Já ouvi")
+        confere_porta(lab.painel, contas["chefe"][0], [L.CHAVE_SONARR, L.CHAVE_RADARR, L.CHAVE_LIDARR, L.SENHA, lab.admin])
         res = next(s["id"] for s in lab.sonarr.series if s["title"] == "Reservada")
         c, _ = pc.pede("GET", f"/img/sonarr/{res}")
         anota("Segurança", "pessoa comum não obtém o pôster de série de biblioteca alheia", c != 200, "trocando o número em /img/sonarr/N, qualquer pessoa logada vê o pôster de tudo que está no Sonarr")
         anota("Segurança", "o painel só leu o Sonarr e o Radarr", not lab.sonarr.escritas and not lab.radarr.escritas)
+        anota("Segurança", "o painel só leu o Lidarr", not lab.lidarr.escritas)
+        disco = {n: next(d["id"] for d in lab.lidarr.discos if d["title"] == n) for n in ("Coletanea", "Disco Reservado", "Volume 001")}
+        cod = [pc.pede("GET", f"/img/lidarr/{i}")[0] for i in disco.values()]
+        anota("Segurança", "pessoa comum só obtém a capa de disco da biblioteca dela", cod == [200, 404, 404], str(cod))
+        d = contas["outro"][0].get("/api/lidarr")
+        anota("Lidarr", "sem acesso à biblioteca de música, nenhum disco", d["limited"] and d["arrived"] == {"items": [], "total": 0}, str(d)[:200])
+        confere_sem_lidarr(lab, op.comparar, contas)
 
         print("Fonte fora do ar", flush=True)
         g, chefe = "Queda", contas["chefe"][0]
@@ -512,6 +667,15 @@ def modo_lab(op):
         anota(g, "Sonarr fora derruba só a seção dele", cod == {"jellyfin": 200, "sonarr": 502, "radarr": 200}, str(cod))
         lab.sonarr.fora = False
         anota(g, "Sonarr de volta, a seção volta", espera(lambda: chefe.pede("GET", "/api/sonarr")[0] == 200, 15) is not None)
+        lab.lidarr.fora = True
+        time.sleep(6)
+        cod = {r: chefe.pede("GET", "/api/" + r)[0] for r in ("jellyfin", "music", "sonarr", "radarr", "lidarr")}
+        anota(g, "Lidarr fora derruba só a parte dele", cod == {"jellyfin": 200, "music": 200, "sonarr": 200, "radarr": 200, "lidarr": 502}, str(cod))
+        lab.lidarr.fora, lab.lidarr.vazio = False, True
+        d = espera(lambda: chefe.pede("GET", "/api/lidarr")[0] == 200, 15) is not None and chefe.get("/api/lidarr")
+        nada = {"items": [], "total": 0}
+        anota(g, "Lidarr vazio: quatro listas vazias, e não erro", bool(d) and all(d[x] == nada for x in ("arrived", "downloading", "missing", "upcoming")), str(d)[:200])
+        lab.lidarr.vazio = False
         velho = pc.pote._cookies.copy()
         pc.pede("POST", "/api/logout", {})
         pc.pote._cookies = velho
@@ -524,8 +688,13 @@ def modo_lab(op):
         n = len((d.get("arrived") or {}).get("items") or []) if c == 200 else 0
         anota(g, "Jellyfin fora: Sonarr mostra o que chegou, com aviso", c == 200 and d["jellyfinDown"] and n > 0,
               f"HTTP {c}, {n} itens; a tela diz que mostra o que chegou, mas a lista vem vazia e aparece 'Tudo que chegou já foi visto'")
+        c, d = chefe.pede("GET", "/api/lidarr")
+        a = (d.get("arrived") or {}).get("items") or [] if c == 200 else []
+        anota(g, "Jellyfin fora: Lidarr mostra o que chegou, abrindo no Lidarr", c == 200 and d["jellyfinDown"] and len(a) == 8 and all(x["opensIn"] == "lidarr" for x in a), f"HTTP {c}, {len(a)} discos")
         c, _ = chefe.pede("GET", "/api/jellyfin")
         anota(g, "Jellyfin fora: a seção dele avisa", c == 502, f"HTTP {c}")
+        c, _ = chefe.pede("GET", "/api/music")
+        anota(g, "Jellyfin fora: a música avisa, e não diz que acabou", c == 502, f"HTTP {c}")
     finally:
         lab.descer()
 
@@ -553,7 +722,7 @@ def amb(nome, padrao=None):
 def modo_real(op):
     url, jf = amb("PAINEL_URL").rstrip("/"), Jellyfin(amb("JELLYFIN_URL"), "verificador-real")
     fontes = []
-    for n in ("SONARR", "RADARR"):
+    for n in ("SONARR", "RADARR", "LIDARR"):
         fontes.append(Cliente(amb(n + "_URL"), {"X-Api-Key": amb(n + "_API_KEY")}) if os.environ.get(n + "_URL") else None)
     if os.environ.get("JELLYFIN_USER"):
         u, s = amb("JELLYFIN_USER"), amb("JELLYFIN_PASSWORD")
@@ -587,8 +756,9 @@ def modo_real(op):
 if __name__ == "__main__":
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("modo", choices=["lab", "real"])
-    a.add_argument("--imagem", default="porassistir:latest", help="imagem do painel a testar (lab)")
+    a.add_argument("--imagem", default="por-assistir-e-ouvir:latest", help="imagem do painel a testar (lab)")
     a.add_argument("--tela", metavar="PASTA", help="também testa no navegador e grava as capturas nesta pasta (lab; exige node, Chrome e playwright-core)")
+    a.add_argument("--comparar", metavar="IMAGEM", help="versão anterior: prova que, sem o Lidarr, as respostas são idênticas às dela (lab)")
     a.add_argument("--manter", action="store_true", help="pausa antes de destruir o laboratório")
     a.add_argument("--procurar", action="append", default=[], metavar="TEXTO", help="mostra o estado de um título no Jellyfin (real); pode repetir")
     a.add_argument("--json", help="grava o resultado completo")

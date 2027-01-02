@@ -1,9 +1,9 @@
 # Problemas comuns
 
-Comece sempre pelo log, na pasta `porassistir`:
+Comece sempre pelo log, na pasta `por-assistir-e-ouvir`:
 
 ```bash
-docker compose logs --tail 30 porassistir
+docker compose logs --tail 30 por-assistir-e-ouvir
 ```
 
 ## A tela de entrada volta, sem erro
@@ -14,7 +14,7 @@ docker compose logs --tail 30 porassistir
 
 ```bash
 grep '^COOKIE_SECURE' .env
-docker compose logs --tail 30 porassistir | grep -E '/api/(login|me)'
+docker compose logs --tail 30 por-assistir-e-ouvir | grep -E '/api/(login|me)'
 ```
 
 O login aparece com `"status":200` e, logo depois, `/api/me` com `"status":401`.
@@ -34,7 +34,7 @@ docker compose up -d
 
 ```bash
 URL=$(grep '^JELLYFIN_URL=' .env | cut -d= -f2-); echo "$URL"
-docker run --rm --network porassistir_default docker.io/library/alpine:3.25 wget -qO- -T 5 "$URL/System/Info/Public"; echo
+docker run --rm --network por-assistir-e-ouvir_default docker.io/library/alpine:3.25 wget -qO- -T 5 "$URL/System/Info/Public"; echo
 ```
 
 | Resultado | Conserto |
@@ -65,17 +65,17 @@ sed -i "s|^#*JELLYFIN_PUBLIC_URL=.*|JELLYFIN_PUBLIC_URL=$PUBLICO|" .env
 docker compose up -d
 ```
 
-## Sonarr ou Radarr recusou a chave de API
+## Sonarr, Radarr ou Lidarr recusou a chave de API
 
 **Causa:** chave errada ou trocada.
 
 **Confirmar:** `200` é chave certa, `401` é chave errada e `000` é endereço errado:
 
 ```bash
-APP=SONARR    # ou RADARR
+APP=SONARR; API=v3    # ou RADARR com v3, ou LIDARR com v1
 URL=$(grep "^${APP}_URL=" .env | cut -d= -f2-)
 CHAVE=$(grep "^${APP}_API_KEY=" .env | cut -d= -f2-)
-curl -s -o /dev/null -w '%{http_code}\n' -H "X-Api-Key: $CHAVE" "$URL/api/v3/system/status"
+curl -s -o /dev/null -w '%{http_code}\n' -H "X-Api-Key: $CHAVE" "$URL/api/$API/system/status"
 ```
 
 **Consertar:** ver [Trocar uma chave de API](operacao.md#trocar-uma-chave-de-api).
@@ -87,14 +87,14 @@ Se a chave está em arquivo, o painel pode não conseguir lê-lo.
 **Confirmar:**
 
 ```bash
-docker compose logs porassistir | grep -E 'API_KEY_FILE|segredo ilegível' | tail -3
+docker compose logs por-assistir-e-ouvir | grep -E 'API_KEY_FILE|segredo ilegível' | tail -3
 sudo ls -ln secrets/
 ```
 
 **Consertar:** o dono precisa ser 65532:
 
 ```bash
-APP=sonarr    # ou radarr
+APP=sonarr    # ou radarr, ou lidarr
 sudo chown 65532:65532 secrets/${APP}_api_key
 sudo chmod 400 secrets/${APP}_api_key
 ```
@@ -123,9 +123,23 @@ Antes, leia o que isso muda em [Segurança](seguranca.md#quem-vê-o-quê).
 
 ## "Ainda não está no Jellyfin" num título que já chegou
 
-O Sonarr ou o Radarr já importou o arquivo, mas o Jellyfin ainda não leu a pasta. No Jellyfin, vá em **Painel de Controle > Bibliotecas > Atualizar todas as bibliotecas**.
+O Sonarr, o Radarr ou o Lidarr já importou o arquivo, mas o Jellyfin ainda não leu a pasta. No Jellyfin, vá em **Painel de Controle > Bibliotecas > Atualizar todas as bibliotecas**.
 
 Se continuar, o Jellyfin provavelmente identificou o título com outro número (TVDB ou TMDB). Corrija em **Identificar**, no menu do título.
+
+## Um disco aparece como "por ouvir", mas já ouvi
+
+O painel conta o que tocou no Jellyfin. O que tocou em outro programa não aparece lá. Clique no ✓ do disco para marcar como ouvido.
+
+## A seção Músicas não aparece
+
+Falta uma biblioteca de músicas no Jellyfin, ou a sua conta não tem acesso a ela: [Mostrar as músicas](instalacao.md#7-mostrar-as-músicas-opcional).
+
+## Disco que está no Jellyfin aparece como ausente
+
+O painel reconhece o disco pelo ID do MusicBrainz, que o Jellyfin lê das etiquetas do arquivo. Sem o ID, ele não arrisca pelo nome.
+
+**Consertar:** grave as etiquetas com o MusicBrainz Picard, ou use **Identificar** no menu do disco, no Jellyfin. Depois atualize a biblioteca.
 
 ## Marquei no Jellyfin e o painel não mudou
 
@@ -133,4 +147,4 @@ Espere até 90 segundos: a resposta é reaproveitada por 30 e a tela se atualiza
 
 ## Muitas tentativas. Espere 5 minutos
 
-Cinco senhas erradas para o mesmo usuário bloqueiam novas tentativas por 5 minutos. Reiniciar o painel zera a contagem: `docker compose restart porassistir`.
+Cinco senhas erradas para o mesmo usuário bloqueiam novas tentativas por 5 minutos. Reiniciar o painel zera a contagem: `docker compose restart por-assistir-e-ouvir`.

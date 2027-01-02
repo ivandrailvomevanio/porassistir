@@ -2,9 +2,10 @@
 // Copyright (C) 2026 Ivandrailvom Evânio Dias
 
 // Um servidor só, com a interface embutida, que mostra a cada pessoa o que
-// chegou e ela ainda não assistiu. Jellyfin diz o que foi visto; Sonarr e Radarr
-// dizem o que chegou, o que está baixando e o que falta. Do Sonarr e do Radarr
-// só lê. No Jellyfin grava uma coisa: "visto" e "não visto", a pedido da pessoa.
+// chegou e ela ainda não assistiu nem ouviu. Jellyfin diz o que foi visto e
+// ouvido; Sonarr, Radarr e Lidarr dizem o que chegou, o que está baixando e o que
+// falta. Dos três só lê. No Jellyfin grava uma coisa, a pedido da pessoa: visto ou
+// ouvido, e o contrário.
 package main
 
 import (
@@ -27,7 +28,7 @@ import (
 	"time"
 )
 
-const appName = "porassistir"
+const appName = "por-assistir-e-ouvir"
 
 var version = "dev" // preenchida na compilação com -ldflags
 
@@ -39,6 +40,7 @@ type app struct {
 	jellyfin *upstream
 	sonarr   *upstream
 	radarr   *upstream
+	lidarr   *upstream
 	cache    *cache
 	seal     *sealer
 	logins   *limiter
@@ -55,6 +57,7 @@ func newApp(cfg *Config) (*app, error) {
 		jellyfin: newUpstream(cfg.Jellyfin, false),
 		sonarr:   newUpstream(cfg.Sonarr, true),
 		radarr:   newUpstream(cfg.Radarr, true),
+		lidarr:   newUpstream(cfg.Lidarr, true),
 		logins:   &limiter{max: 5, window: 5 * time.Minute, hits: map[string][]time.Time{}},
 	}, nil
 }
@@ -92,6 +95,11 @@ func (a *app) routes() http.Handler {
 		}
 		v, err := a.radarrView(r.Context(), s)
 		a.reply(w, r, a.cfg.Radarr, v, err)
+	}))
+	mux.HandleFunc("GET /api/lidarr", a.authed(a.handleLidarr))
+	mux.HandleFunc("GET /api/music", a.authed(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		v, err := a.musicView(r.Context(), s)
+		a.reply(w, r, a.cfg.Jellyfin, v, err)
 	}))
 	mux.HandleFunc("POST /api/seen", a.authed(a.handleSeen))
 	mux.HandleFunc("POST /api/unseen", a.authed(a.handleUnseen))
@@ -178,7 +186,7 @@ func (a *app) reply(w http.ResponseWriter, _ *http.Request, src Source, v any, e
 
 func (a *app) handleConfig(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"version": version, "problems": a.cfg.Problems, "ready": a.cfg.Jellyfin.Enabled(),
-		"sonarr": a.cfg.Sonarr.Enabled(), "radarr": a.cfg.Radarr.Enabled(), "arrivalDays": a.cfg.ArrivalDays}
+		"sonarr": a.cfg.Sonarr.Enabled(), "radarr": a.cfg.Radarr.Enabled(), "lidarr": a.cfg.Lidarr.Enabled(), "arrivalDays": a.cfg.ArrivalDays}
 	if a.cfg.Jellyfin.Enabled() {
 		quick, err := cached(r.Context(), a.cache, "quick", func(ctx context.Context) (bool, error) {
 			var b bool
@@ -321,6 +329,12 @@ func (a *app) handleImage(w http.ResponseWriter, r *http.Request, s *Session) {
 			return
 		}
 		resp, err = a.radarr.do(r.Context(), http.MethodGet, "/api/v3/mediacover/"+id+"/poster-500.jpg", nil, nil, "")
+	case src == "lidarr" && a.cfg.Lidarr.Enabled() && numID.MatchString(id):
+		if !a.maySeePoster(r.Context(), s, src, id) {
+			http.NotFound(w, r)
+			return
+		}
+		resp, err = a.lidarr.do(r.Context(), http.MethodGet, "/api/v1/mediacover/album/"+id+"/cover-500.jpg", nil, nil, "")
 	default:
 		http.NotFound(w, r)
 		return
@@ -389,7 +403,7 @@ func main() {
 		defer cancel()
 		_ = srv.Shutdown(c)
 	}()
-	slog.Info("no ar", "version", version, "listen", cfg.Listen, "sonarr", cfg.Sonarr.Enabled(), "radarr", cfg.Radarr.Enabled())
+	slog.Info("no ar", "version", version, "listen", cfg.Listen, "sonarr", cfg.Sonarr.Enabled(), "radarr", cfg.Radarr.Enabled(), "lidarr", cfg.Lidarr.Enabled())
 	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		slog.Error("servidor parou", "err", err.Error())
 		os.Exit(1)

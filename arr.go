@@ -54,6 +54,10 @@ type arrQueueItem struct {
 	State      string      `json:"trackedDownloadState"`
 	Health     string      `json:"trackedDownloadStatus"`
 	DownloadID string      `json:"downloadId"`
+	Album      *arrAlbum   `json:"album"` // só o Lidarr
+	Artist     *struct {
+		Name string `json:"artistName"`
+	} `json:"artist"`
 }
 
 type arrPage[T any] struct {
@@ -75,7 +79,7 @@ type arrMovie struct {
 	} `json:"movieFile"`
 }
 
-// ArrView serve ao Sonarr e ao Radarr. JellyfinDown avisa que "visto ou não"
+// ArrView serve ao Sonarr, ao Radarr e ao Lidarr. JellyfinDown avisa que "visto ou não"
 // está desconhecido, e não que tudo está por ver.
 type ArrView struct {
 	Arrived      *Block `json:"arrived"`
@@ -114,6 +118,9 @@ func (a *app) maySeePoster(ctx context.Context, s *Session, source, id string) b
 		return err == nil
 	}
 	n, _ := strconv.Atoi(id)
+	if source == "lidarr" {
+		return a.maySeeCover(ctx, s, n)
+	}
 	if source == "sonarr" {
 		list, err := arrGet[[]arrSeries](ctx, a, a.sonarr, "/api/v3/series", nil)
 		mine, jfErr := a.allSeries(ctx, s)
@@ -143,7 +150,7 @@ func (a *app) maySeePoster(ctx context.Context, s *Session, source, id string) b
 // arrQueue lê a fila inteira, página por página: um total cortado seria um
 // número errado na tela. Ordena por título porque o padrão (tempo restante) muda
 // a cada segundo e faria itens trocarem de página no meio da leitura.
-func arrQueue(ctx context.Context, a *app, u *upstream, extra url.Values) ([]arrQueueItem, error) {
+func arrQueue(ctx context.Context, a *app, u *upstream, path string, extra url.Values) ([]arrQueueItem, error) {
 	const size, maxPages = 500, 20
 	var all []arrQueueItem
 	seen := map[int]bool{}
@@ -152,7 +159,7 @@ func arrQueue(ctx context.Context, a *app, u *upstream, extra url.Values) ([]arr
 		for k, v := range extra {
 			q[k] = v
 		}
-		p, err := arrGet[arrPage[arrQueueItem]](ctx, a, u, "/api/v3/queue", q)
+		p, err := arrGet[arrPage[arrQueueItem]](ctx, a, u, path, q)
 		if err != nil {
 			return nil, err
 		}
@@ -180,7 +187,8 @@ func jfName(found []jfItem, fallback string) string {
 
 func queueStatus(q arrQueueItem) string {
 	switch {
-	case q.Health == "error" || q.State == "importBlocked" || q.State == "failed" || q.State == "failedPending" || q.Status == "failed":
+	case q.Health == "error" || q.State == "importBlocked" || q.State == "failed" || q.State == "failedPending" || q.Status == "failed" ||
+		q.State == "importFailed" || q.State == "downloadFailed" || q.State == "downloadFailedPending": // nomes do Lidarr
 		return "blocked"
 	case q.State == "importing" || q.State == "importPending" || q.State == "imported":
 		return "importing"
@@ -239,7 +247,7 @@ func (a *app) sonarrView(ctx context.Context, s *Session) (*ArrView, error) {
 	if full {
 		queue := url.Values{"includeEpisode": {"true"}, "includeUnknownSeriesItems": {"false"}}
 		run(func() {
-			records, err := arrQueue(ctx, a, a.sonarr, queue)
+			records, err := arrQueue(ctx, a, a.sonarr, "/api/v3/queue", queue)
 			if err != nil {
 				return
 			}
@@ -454,7 +462,7 @@ func (a *app) radarrView(ctx context.Context, s *Session) (*ArrView, error) {
 		byID[m.ID] = m
 	}
 	if full {
-		records, err := arrQueue(ctx, a, a.radarr, url.Values{"includeUnknownMovieItems": {"false"}})
+		records, err := arrQueue(ctx, a, a.radarr, "/api/v3/queue", url.Values{"includeUnknownMovieItems": {"false"}})
 		if err == nil {
 			b := &Block{Items: []Card{}}
 			for _, q := range records {

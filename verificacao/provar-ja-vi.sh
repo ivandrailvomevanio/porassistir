@@ -1,12 +1,12 @@
 #!/bin/bash
 # Prova do "Já vi" (a única escrita do painel) contra um Jellyfin descartável.
-# Uso:   ./provar-ja-vi.sh <imagem do painel>        ex.: ./provar-ja-vi.sh porassistir:0.3.0
+# Uso:   ./provar-ja-vi.sh <imagem do painel>        ex.: ./provar-ja-vi.sh por-assistir-e-ouvir:0.3.0
 # Sai 0 se APROVADO e 1 se REPROVADO.
 # JELLYFIN_IMAGE    versão do Jellyfin; fixa por padrão, para o resultado dizer contra o que foi provado
 # CONTAINER_ENGINE  podman ou docker (padrão: o que existir)
 # Tudo o que cria tem nome pa-lab-<pid> e é removido no fim.
 set -u
-PAINEL=${1:?informe a imagem do painel, ex.: porassistir:0.3.0}
+PAINEL=${1:?informe a imagem do painel, ex.: por-assistir-e-ouvir:0.3.0}
 JF=${JELLYFIN_IMAGE:-docker.io/jellyfin/jellyfin:12.4}
 E=${CONTAINER_ENGINE:-$(command -v podman || command -v docker)}; N=pa-lab-$$
 echo "painel: $PAINEL | jellyfin: $JF"
